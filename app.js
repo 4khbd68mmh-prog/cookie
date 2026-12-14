@@ -40,6 +40,50 @@ function toast(msg) {
   toast.t = setTimeout(() => $('toast').textContent = '', 4000);
 }
 
+// Mot de passe personnel
+const keyOf = n => encodeURIComponent(n.toLowerCase().replace(/[.#$\[\]\/]/g, '_'));
+async function hash(name, pass) {
+  const data = new TextEncoder().encode(keyOf(name) + ':' + pass);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+async function checkPass(name, pass) {
+  const local = read('cf:' + name);
+  let expected = local?.pass;
+  if (DB_URL) try {
+    const res = await fetch(`${DB_URL}/auth/${keyOf(name)}.json`);
+    if (res.ok) expected = await res.json() || (local?.synced ? null : local?.pass);
+  } catch {}
+  return expected ? await hash(name, pass) === expected : pass === PASSWORD;
+}
+
+// Animations
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function burst(x, y, count = 14, icon = '🍪') {
+  if (calm) return;
+  for (let i = 0; i < count; i++) {
+    const p = document.createElement('span');
+    p.className = 'particle'; p.textContent = icon;
+    p.style.left = x + 'px'; p.style.top = y + 'px';
+    document.body.append(p);
+    const a = Math.random() * Math.PI * 2, d = 60 + Math.random() * 140;
+    p.animate([
+      { transform: 'translate(-50%,-50%) scale(.4)', opacity: 1 },
+      { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) rotate(${a * 120}deg) scale(1.3)`, opacity: 1, offset: .6 },
+      { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d + 160}px) rotate(${a * 220}deg)`, opacity: 0 }
+    ], { duration: 900 + Math.random() * 500, easing: 'cubic-bezier(.2,.8,.4,1)' }).onfinish = () => p.remove();
+  }
+}
+const party = () => [0, 250, 500].forEach((t, i) => setTimeout(() => burst(innerWidth * [.5, .2, .8][i], innerHeight * .35, 24, ['🍪', '✨', '🎉'][i]), t));
+const stagger = els => calm || els.forEach((el, i) => el.animate(
+  [{ opacity: 0, transform: 'translateX(60px) scale(.9)' }, { opacity: 1, transform: 'none' }],
+  { duration: 450, delay: i * 80, easing: 'cubic-bezier(.3,1.5,.5,1)', fill: 'backwards' }));
+if (!calm) for (let i = 0; i < 14; i++) {
+  const c = document.createElement('span');
+  c.className = 'fall'; c.textContent = '🍪';
+  c.style.cssText = `left:${Math.random() * 95}%;font-size:${14 + Math.random() * 24}px;animation-duration:${9 + Math.random() * 12}s;animation-delay:-${Math.random() * 20}s`;
+  document.body.prepend(c);
+}
+
 async function login(name) {
   user = name;
   const fresh = { chips: 0, cookies: 0, total: 0, minutes: 0, owned: FACTORIES.map(() => 0), boost: FACTORIES.map(() => 0), history: [], since: Date.now(), run: null };
