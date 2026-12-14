@@ -46,9 +46,7 @@ nav button{flex:1;max-width:120px;background:none;color:var(--dough);padding:6px
 nav i{display:block;font-style:normal;font-size:1.5rem}
 nav button.on{background:var(--butter);color:#211533}
 [data-page]{animation:enter .4s cubic-bezier(.3,1.4,.5,1)}
-#graph{display:flex;align-items:flex-end;gap:3px;height:105px;overflow-x:auto}
-#graph i{flex:1 0 8px;max-width:28px;background:var(--butter);border-radius:4px}
-.meter{text-align:left;padding:4px 10px;border-radius:10px;background:linear-gradient(90deg,#ef6f8f88 var(--w),var(--card) var(--w))}
+.meter{text-align:left;padding:4px 10px;border-radius:10px;background:var(--card)}
 #session{position:fixed;inset:0;max-width:none;background:#000;z-index:2;display:flex;flex-direction:column;justify-content:center;align-items:center}
 #timer{font-size:clamp(4rem,20vw,9rem);font-weight:800;color:var(--butter);font-variant-numeric:tabular-nums;animation:halo 4s infinite}
 #session button{min-width:240px}#check{padding:28px;font-size:1.4rem;animation:breathe .7s infinite}
@@ -79,3 +77,15 @@ nav button{flex:none;max-width:none;display:flex;align-items:center;gap:12px;fon
 @keyframes glow{50%{box-shadow:0 0 28px var(--butter)}}
 @keyframes halo{50%{text-shadow:0 0 30px var(--butter)}}
 @media (prefers-reduced-motion:reduce){*,*::after{animation:none!important;transition:none!important}}
+@media (min-width:900px){.screen.admin{display:block;padding-left:260px;max-width:1100px}.admin>div{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:start}}
+.admin nav button{margin:0}
+#players li{flex-wrap:wrap}
+.chart{width:100%;max-height:260px}.chart path{fill:none;stroke:var(--line)}.chart polyline{fill:none;stroke:var(--butter);stroke-width:2.5}
+.chart circle{fill:var(--berry);stroke:var(--dough);cursor:pointer}.chart text{fill:var(--dough);font-size:10px}
+header span{cursor:pointer}
+dialog{max-width:min(400px,90vw);border:2px solid var(--butter);border-radius:22px;background:#2b1d44;color:var(--dough);text-align:center}
+dialog::backdrop{background:#000a}
+#mute+button{width:100%}
+#session:has(#check:not([hidden])){animation:flash 1s infinite}
+@keyframes flash{50%{background:#8a7440}}
+#shop li:nth-child(7)>div:first-child::before{content:"⚛️"}#shop li:nth-child(8)>div:first-child::before{content:"🌀"}#shop li:nth-child(9)>div:first-child::before{content:"🪐"}#shop li:nth-child(10)>div:first-child::before{content:"🌌"}

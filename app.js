@@ -1,4 +1,4 @@
-const CFG = { cost: RENAME_COST, bonus: BONUS_PER_MIN, site: SITE_URL };
+const CFG = { cost: RENAME_COST, bonus: BONUS_PER_MIN, site: SITE_URL, password: PASSWORD, rate: 10, penalty: PENALTY, check: 20 };
 // Réglages : change le mot de passe et l'équilibrage ici
 const PER_MINUTE = 10;
 const GRACE = 10000; // absence tolérée (ms)
@@ -7,7 +7,8 @@ const ANSWER = 5 * 60000; // délai pour répondre
 const FACTORIES = [
   // nom, prix en pépites, cookies/seconde
   ['Four de mamie', 50, 1], ['Pâtissier', 200, 5], ['Boulangerie', 800, 25],
-  ['Usine à cookies', 3000, 120], ['Mine de chocolat', 10000, 500], ['Fusée à cookies', 40000, 2500]
+  ['Usine à cookies', 3000, 120], ['Mine de chocolat', 10000, 500], ['Fusée à cookies', 40000, 2500], ['Labo quantique', 150000, 12000],
+  ['Portail à cookies', 600000, 60000], ['Planète cookie', 2500000, 320000], ['Galaxie biscuit', 10000000, 1700000]
 ];
 
 const $ = id => document.getElementById(id);
@@ -31,7 +32,8 @@ async function pull() {
     if (r && r.upd > (S.upd || 0)) { S = { ...S, ...r, run: S.run }; store(); }
   } catch {}
 }
-const cps = () => FACTORIES.reduce((t, f, i) => t + f[2] * S.owned[i] * 2 ** S.boost[i], 0);
+const pad = () => ['owned', 'boost'].forEach(k => S[k] = FACTORIES.map((_, i) => S[k]?.[i] || 0));
+const cps = () => pad() || FACTORIES.reduce((t, f, i) => t + f[2] * S.owned[i] * 2 ** S.boost[i], 0);
 const boostCost = i => FACTORIES[i][2] * 600 * 5 ** S.boost[i];
 
 function toast(msg) {
@@ -53,7 +55,7 @@ async function checkPass(name, pass) {
     const res = await fetch(`${DB_URL}/auth/${keyOf(name)}.json`);
     if (res.ok) expected = await res.json() || (local?.synced ? null : local?.pass);
   } catch {}
-  return expected ? await hash(name, pass) === expected : pass === PASSWORD;
+  return expected ? await hash(name, pass) === expected : pass === (CFG.password || PASSWORD);
 }
 
 // Animations
@@ -94,23 +96,31 @@ async function login(name) {
   $('hello').textContent = 'Salut ' + name;
   $('link').value = CFG.site || location.origin + location.pathname;
   if (S.run) { run = S.run; finish(run.seen); }
-  render(); renderShop(); profile();
+  render(); renderShop(); profile(); publish();
 }
 
+// minutes par jour, sans trou, depuis "since"
+function daily(history, since) {
+  const key = t => new Date(t).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }), per = {}, days = [];
+  (history || []).forEach(h => per[key(h.start)] = (per[key(h.start)] || 0) + h.min);
+  const d = new Date(since); d.setHours(12, 0, 0, 0);
+  for (const last = new Date().setHours(23, 59); d <= last; d.setDate(d.getDate() + 1)) days.push([key(d), per[key(d)] || 0]);
+  return days;
+}
+// courbe avec des points
+function chart(days) {
+  const max = Math.max(1, ...days.map(d => d[1])), n = days.length;
+  const x = i => n === 1 ? 165 : 30 + 280 * i / (n - 1), y = v => 110 - 95 * v / max;
+  const box = document.createElement('div');
+  box.innerHTML = `<svg viewBox="0 0 320 130" class="chart"><path d="M30 10V110H312"/><polyline points="${days.map((d, i) => x(i) + ',' + y(d[1])).join(' ')}"/>
+    ${days.map((d, i) => `<circle cx="${x(i)}" cy="${y(d[1])}" r="4"/>`).join('')}
+    <text x="2" y="18">${max}</text><text x="12" y="113">0</text><text x="30" y="126">${days[0][0]}</text><text x="312" y="126" text-anchor="end">${days[n - 1][0]}</text></svg>`;
+  box.querySelectorAll('circle').forEach((c, i) => c.onclick = () => toast(`${days[i][0]} : ${days[i][1]} min`));
+  return box;
+}
 function profile() {
-  const day = t => new Date(t).toLocaleDateString('fr-CA'), per = {};
-  (S.history || []).forEach(h => per[day(h.start)] = (per[day(h.start)] || 0) + h.min);
-  const days = [], d = new Date(S.since);
-  for (d.setHours(12, 0, 0, 0); day(d) <= day(Date.now()); d.setDate(d.getDate() + 1)) days.push([day(d), per[day(d)] || 0]);
-  const max = Math.max(1, ...days.map(x => x[1]));
   $('since').textContent = 'Tu joues depuis le ' + new Date(S.since).toLocaleDateString('fr-FR') + '. Minutes sans scroller par jour :';
-  $('graph').replaceChildren(...days.map(([date, min]) => {
-    const bar = document.createElement('i');
-    bar.style.height = 4 + 96 * min / max + 'px';
-    bar.title = `${date} : ${min} min`;
-    bar.onclick = () => toast(bar.title);
-    return bar;
-  }));
+  $('graph').replaceChildren(chart(daily(S.history, S.since)));
 }
 
 function render() {
@@ -156,6 +166,7 @@ async function showPlayers(animate) {
 }
 
 function renderShop() {
+  pad();
   $('shop').innerHTML = FACTORIES.map(([name, price, rate], i) => {
     const cost = Math.round(price * 1.15 ** S.owned[i]);
     return `<li><div>${name} × ${S.owned[i]}<small>${fmt(rate * 2 ** S.boost[i])} cookies/s chacun</small></div>
@@ -206,20 +217,20 @@ function start() {
 // Les usines ne produisent que pendant la fournée, jusqu'à "end"
 function finish(end) {
   if (!run) return;
-  const asleep = end - (run.ok ?? run.start) >= CHECK + ANSWER;
+  const asleep = end - (run.ok ?? run.start) >= (CFG.check * 60000) + ANSWER;
   if (asleep) end = run.ok ?? run.start;
   const sec = Math.max(0, (end - run.start) / 1000), min = Math.floor(sec / 60);
   const reached = run.goal && min >= run.goal;
-  const keep = run.goal && !reached ? 1 - PENALTY : 1;
-  const bonus = reached ? Math.round(run.goal * PER_MINUTE * run.goal * CFG.bonus / 100) : 0;
-  const chips = Math.floor(min * PER_MINUTE * keep) + bonus, made = cps() * sec * keep;
+  const keep = run.goal && !reached ? 1 - CFG.penalty : 1;
+  const bonus = reached ? Math.round(run.goal * CFG.rate * run.goal * CFG.bonus / 100) : 0;
+  const chips = Math.floor(min * CFG.rate * keep) + bonus, made = cps() * sec * keep;
   S.chips += chips; S.cookies += made; S.total += made; S.minutes += min;
   if (min) S.history = [...(S.history || []), { start: run.start, min, chips }];
   run = S.run = null;
   save();
   $('session').hidden = true;
   wakeLock?.release().catch(() => {}); wakeLock = null;
-  toast(`${asleep ? 'Pas de réponse au contrôle. ' : ''}${keep < 1 ? 'Coupée avant l’objectif : -' + PENALTY * 100 + ' %. ' : ''}+${chips} pépites, +${fmt(made)} cookies`);
+  toast(`${asleep ? 'Pas de réponse au contrôle. ' : ''}${keep < 1 ? 'Coupée avant l’objectif : -' + CFG.penalty * 100 + ' %. ' : ''}+${chips} pépites, +${fmt(made)} cookies`);
   sound(880, 660, 990);
   render(); profile(); publish();
   if (chips) party();
@@ -230,7 +241,7 @@ function tick() {
   const now = Date.now();
   if (now - run.seen > GRACE) return finish(run.seen);
   const late = now - (run.ok ?? run.start);
-  if (late >= CHECK + ANSWER) return finish(now);
+  if (late >= (CFG.check * 60000) + ANSWER) return finish(now);
   run.seen = now;
   const sec = Math.floor((now - run.start) / 1000);
   // objectif atteint : la fournée continue en chronomètre
@@ -238,14 +249,14 @@ function tick() {
   store();
   const shown = run.goal && !run.done ? run.goal * 60 - sec : sec;
   $('timer').textContent = String(Math.floor(shown / 60)).padStart(2, '0') + ':' + String(shown % 60).padStart(2, '0');
-  $('earned').textContent = Math.floor(sec / 60) * PER_MINUTE;
+  $('earned').textContent = Math.floor(sec / 60) * CFG.rate;
   $('baked').textContent = fmt(cps() * sec);
-  $('check').hidden = late < CHECK;
-  if (late >= CHECK && now - lastBeep > 30000) { lastBeep = now; navigator.vibrate?.([300, 150, 300]); sound(880, 880, 880); }
+  $('check').hidden = late < (CFG.check * 60000);
+  if (late >= (CFG.check * 60000) && now - lastBeep > 30000) { lastBeep = now; navigator.vibrate?.([300, 150, 300]); sound(880, 880, 880); }
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (run) { run.seen = Date.now(); store(); navigator.serviceWorker?.controller?.postMessage('left'); } return; }
+  if (document.hidden) { if (run) { run.seen = Date.now(); store(); if (!localStorage.getItem('cf-notif-off')) navigator.serviceWorker?.controller?.postMessage('left'); } return; }
   navigator.serviceWorker?.controller?.postMessage('back');
   if (S && !run) pull().then(renderShop);
   tick();
@@ -354,3 +365,9 @@ $('rename').onclick = async () => {
   location.reload();
 };
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+// explications en touchant les compteurs
+const explain = (title, text) => { $('infoTitle').textContent = title; $('infoText').textContent = text; $('info').showModal(); };
+const [chipBox, cookieBox] = document.querySelectorAll('header span');
+chipBox.onclick = () => explain('💎 Les pépites', `Chaque minute entière de fournée t’en rapporte ${CFG.rate} : minutes × ${CFG.rate}. Tenir un objectif donne un bonus, couper avant en retire ${CFG.penalty * 100} %. Elles servent à acheter des usines. Les events et cadeaux peuvent en ajouter.`);
+cookieBox.onclick = () => explain('🍪 Les cookies', `Tes usines les fabriquent seulement pendant que tu travailles, à ta vitesse actuelle : ${fmt(cps())} cookies par seconde. Ils servent à doubler la production d’une usine (×2) et à changer de pseudo.`);

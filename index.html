@@ -50,10 +50,12 @@
   </div>
 
   <div data-page="social" hidden>
-    <h2>Les copains</h2>
+    <h2>Social</h2>
     <p id="socialInfo"></p>
     <ul id="players"></ul>
   </div>
+
+  <div data-page="events" hidden><h2>🏆 Events</h2><div id="events"></div></div>
 
   <div data-page="me" hidden>
     <h2 id="hello"></h2>
@@ -67,7 +69,8 @@
   <nav>
     <button data-tab="focus" class="on"><i>⏱️</i>Fournée</button>
     <button data-tab="shop"><i>🏭</i>Usines</button>
-    <button data-tab="social"><i>👥</i>Copains</button>
+    <button data-tab="social"><i>👥</i>Social</button>
+    <button data-tab="events" id="eventsTab"><i>🏆</i>Events</button>
     <button data-tab="me"><i>👤</i>Profil</button>
   </nav>
 </main>
@@ -80,6 +83,7 @@
   <button id="stop" class="ghost">Arrêter la fournée</button>
 </section>
 
+<dialog id="info"><h3 id="infoTitle"></h3><p id="infoText"></p><form method="dialog"><button>Compris</button></form></dialog>
 <div id="toast" role="status"></div>
 <script src="config.js"></script>
 <script src="app.js"></script>

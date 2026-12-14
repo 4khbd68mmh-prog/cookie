@@ -1,12 +1,13 @@
 const ADMIN = 'cb21c378554e194b054ce6dc968dee6907c581e053fd3083657420ca2a00591d';
 const el = (tag, text = '', click) => { const e = document.createElement(tag); e.textContent = text; if (click) e.onclick = click; return e; };
 const input = (hint, type = 'text', value = '') => Object.assign(document.createElement('input'), { placeholder: hint, type, value });
-const rows = async path => DB_URL ? Object.entries(await api(path) || {}) : [];
+const rows = async path => DB_URL ? Object.entries(await api(path) || {}).map(([k, v]) => [encodeURIComponent(k), v]) : [];
+const enc = (o = {}) => Object.fromEntries(Object.entries(o).map(([k, v]) => [encodeURIComponent(k), v]));
 const day = t => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 const score = (s, ev) => (s.history || []).filter(h => h.start >= ev.start && h.start < ev.end).reduce((t, h) => t + (h.chips || 0), 0);
 function notify(msg) {
   toast(msg);
-  if (!run && !localStorage.getItem('cf-push') && window.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification('Cookie Focus 🍪', { body: msg, icon: 'icon-192.png' }));
+  if (!run && !localStorage.getItem('cf-push') && !localStorage.getItem('cf-notif-off') && window.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification('Cookie Focus 🍪', { body: msg, icon: 'icon-192.png' }));
 }
 const once = (id, msg) => { if (localStorage.getItem('n:' + id)) return; localStorage.setItem('n:' + id, 1); notify(msg); };
 const loadCfg = async () => { try { if (DB_URL) Object.assign(CFG, await api('config')); } catch {} };
@@ -23,79 +24,148 @@ $('enter').onclick = async () => {
 };
 $('changePass').onclick = async () => { const pw = $('newPass').value; await change(); if (!$('newPass').value && pw) { S.pw = pw; save(); } };
 
-async function admin() {
+let tab = 'home';
+const card = (name, ...kids) => { const c = el('div'); c.className = 'card'; c.append(el('h3', name), ...kids); return c; };
+const label = (t, field) => { const l = el('label', t); l.append(field); return l; };
+const meter = (text, ratio) => { const p = el('p', text); p.className = 'meter'; p.style.setProperty('--w', 100 * ratio + '%'); return p; };
+const sum = (p, from = 0) => (p.history || []).filter(h => h.start >= from).reduce((t, h) => t + h.min, 0);
+// bouton à toucher deux fois pour les actions risquées
+const danger = (text, action) => { const b = el('button', text, () => b.dataset.sure ? action() : (b.dataset.sure = 1, b.textContent = 'Confirmer ?')); b.className = 'ghost'; return b; };
+async function edit(k, change) {
+  const p = await api('saves/' + k);
+  change(p); p.upd = Date.now();
+  await api('saves/' + k, 'PUT', p);
+  await api('players/' + k, 'PATCH', { total: Math.floor(p.total || 0), minutes: p.minutes || 0 });
+}
+
+async function admin(open) {
   if (!DB_URL) return toast('L’admin a besoin de Firebase (config.js).');
   await loadCfg();
-  const box = $('login'), detail = el('div');
-  const site = input('Lien du site', 'url', CFG.site), cost = input('Prix du pseudo', 'number', CFG.cost), bonus = input('Bonus % par minute', 'number', CFG.bonus),
-    hour = input('Heure du rappel', 'time', CFG.reminder || ''), msg = input('Message du rappel', 'text', CFG.message || '');
-  const title = input('Nom de l’événement'), from = input('Début', 'datetime-local'), to = input('Fin', 'datetime-local'), reward = input('Récompense (pépites)', 'number', 100);
-  const events = await rows('events'), players = await rows('saves');
-  const card = (name, ...kids) => { const c = el('div'); c.className = 'card'; c.append(el('h3', name), ...kids); return c; };
-  const label = (t, field) => { const l = el('label', t); l.append(field); return l; };
-  const totals = players.map(([k, p]) => [decodeURIComponent(k), p.minutes || 0]).sort((a, b) => b[1] - a[1]);
-  const top = Math.max(1, ...totals.map(t => t[1]));
+  const [players, events] = [await rows('saves'), await rows('events')];
+  const box = $('login'), page = el('div'), nav = el('nav');
   box.className = 'screen admin';
-  box.replaceChildren(el('h2', '👑 Admin'),
-    card('⚙️ Réglages', label('Lien du site', site), label('Prix du pseudo (cookies)', cost), label('Bonus % par minute', bonus), label('Heure du rappel', hour), label('Message du rappel', msg),
-      el('button', 'Enregistrer', async () => { await api('config', 'PUT', { site: site.value, cost: +cost.value, bonus: +bonus.value, reminder: hour.value, message: msg.value }); toast('Réglages enregistrés'); })),
-    card('🏆 Événements', label('Nom', title), label('Début', from), label('Fin', to), label('Récompense (pépites)', reward),
-      el('button', 'Créer (le plus de pépites gagne)', async () => {
-        const ev = { name: title.value, start: +new Date(from.value), end: +new Date(to.value), reward: +reward.value };
-        if (!ev.name || !(ev.end > ev.start)) return toast('Nom ou dates invalides.');
-        await api('events/' + Date.now(), 'PUT', ev); admin();
-      }),
-      ...events.map(([id, ev]) => el('button', `🗑️ ${ev.name} (fin ${day(ev.end)})`, async () => { await api('events/' + id, 'DELETE'); admin(); }))),
-    card('📊 Minutes par joueur', ...totals.map(([n, m]) => { const p = el('p', `${n} : ${m} min`); p.className = 'meter'; p.style.setProperty('--w', 100 * m / top + '%'); return p; })),
-    card('👥 Fiche d’un joueur', ...players.map(([k, p]) => el('button', decodeURIComponent(k), () => show(k, p, detail))), detail),
-    el('button', 'Quitter l’admin', () => location.reload()));
+  box.replaceChildren(el('h2', '👑 Admin'), page, nav);
+  [['home', '📊', 'Accueil'], ['users', '👥', 'Joueurs'], ['events', '🏆', 'Événements'], ['news', '📣', 'Annonces'], ['set', '⚙️', 'Réglages']].forEach(([id, icon, name]) => {
+    const b = el('button', '', () => { tab = id; admin(); });
+    b.append(el('i', icon), name); if (id === tab) b.className = 'on'; nav.append(b);
+  });
+  const exit = el('button', '', () => location.reload()); exit.append(el('i', '🚪'), 'Quitter'); nav.append(exit);
+  const add = (...c) => page.append(...c), name = k => decodeURIComponent(k);
+  const midnight = new Date().setHours(0, 0, 0, 0);
+
+  if (tab === 'home') {
+    const total = (from) => players.reduce((t, [, p]) => t + sum(p, from), 0);
+    const ranking = (title, from) => { const l = players.map(([k, p]) => [name(k), sum(p, from)]).sort((a, b) => b[1] - a[1]), top = Math.max(1, l[0]?.[1] || 0);
+      return card(title, ...l.map(([n, m]) => meter(`${n} : ${m} min`, m / top))); };
+    add(card('📈 14 derniers jours (tous les joueurs)', chart(daily(players.flatMap(([, p]) => p.history || []), Date.now() - 13 * 864e5))), card('En bref', el('p', `${players.length} joueurs`), el('p', `${total(midnight)} min aujourd’hui`), el('p', `${total(0)} min en tout`)),
+      ranking('Aujourd’hui', midnight), ranking('7 derniers jours', Date.now() - 6048e5), ranking('Depuis le début', 0));
+  }
+
+  if (tab === 'users') {
+    const search = input('🔎 Chercher un joueur'), list = el('div'), detail = el('div');
+    const buttons = players.map(([k, p]) => el('button', name(k), () => show(k, p, detail)));
+    search.oninput = () => buttons.forEach(b => b.hidden = !b.textContent.toLowerCase().includes(search.value.toLowerCase()));
+    list.append(...buttons);
+    const gift = input('Pépites', 'number', 50);
+    add(card('Joueurs', search, list), card('🎁 Cadeau pour tous', gift, el('button', 'Donner à tout le monde', async () => {
+      for (const [k] of players) await edit(k, p => p.chips = (p.chips || 0) + +gift.value);
+      toast('Cadeau envoyé'); admin();
+    })), detail);
+    if (open) { const found = players.find(([k]) => k === open); if (found) show(...found, detail); }
+  }
+
+  if (tab === 'events') {
+    const title = input('Nom'), from = input('', 'datetime-local'), to = input('', 'datetime-local'), reward = input('', 'number', 100);
+    add(card('Nouvel événement', label('Nom', title), label('Début', from), label('Fin', to), label('Récompense (pépites)', reward), el('button', 'Créer', async () => {
+      const ev = { name: title.value, start: +new Date(from.value), end: +new Date(to.value), reward: +reward.value };
+      if (!ev.name || !(ev.end > ev.start)) return toast('Nom ou dates invalides.');
+      await api('events/' + Date.now(), 'PUT', ev); admin();
+    })), ...events.map(([id, ev]) => {
+      const l = players.map(([k, p]) => [name(k), score(p, ev)]).sort((a, b) => b[1] - a[1]), top = Math.max(1, l[0]?.[1] || 0);
+      return card(`${ev.name} ${Date.now() > ev.end ? '(terminé)' : ''}`, el('p', `${day(ev.start)} → ${day(ev.end)}, ${ev.reward} pépites`),
+        ...l.map(([n, s]) => meter(`${n} : ${s}`, s / top)), danger('🗑️ Supprimer', async () => { await api('events/' + id, 'DELETE'); admin(); }));
+    }));
+  }
+
+  if (tab === 'news') {
+    const text = input('Ton message', 'text');
+    add(card('Annonce à tous', el('p', 'Affichée à chacun quand l’appli tourne.'), text, el('button', 'Envoyer', async () => {
+      if (!text.value) return;
+      await api('config/news', 'PUT', { id: Date.now(), text: text.value }); toast('Annonce envoyée'); admin();
+    })), card('Dernière annonce', el('p', CFG.news?.text || 'Aucune')));
+  }
+
+  if (tab === 'set') {
+    const fields = [['site', 'Lien du site', 'url'], ['password', 'Mot de passe de la bande', 'text'], ['rate', 'Pépites par minute', 'number'], ['bonus', 'Bonus % par minute d’objectif', 'number'],
+      ['penalty', 'Perte si on coupe (0.2 = 20 %)', 'number'], ['check', 'Contrôle « toujours là » (minutes)', 'number'], ['cost', 'Prix du pseudo (cookies)', 'number'], ['reminder', 'Heure du rappel', 'time'], ['message', 'Message du rappel', 'text']]
+      .map(([key, text, type]) => [key, type, text, input(text, type, CFG[key] ?? '')]);
+    add(card('Réglages du jeu', ...fields.map(f => label(f[2], f[3])), el('button', 'Enregistrer', async () => {
+      await api('config', 'PATCH', Object.fromEntries(fields.map(([key, type, , i]) => [key, type === 'number' ? +i.value : i.value])));
+      toast('Réglages enregistrés');
+    })));
+  }
 }
 
 function show(k, p, box) {
-  const per = {}, h = p.history || [];
-  h.forEach(x => { const d = new Date(x.start).toLocaleDateString('fr-FR'); per[d] = (per[d] || 0) + x.min; });
-  const graph = el('div'); graph.id = 'graph';
-  const max = Math.max(1, ...Object.values(per));
-  Object.entries(per).forEach(([d, m]) => { const b = el('i', '', () => toast(`${d} : ${m} min`)); b.style.height = 100 * m / max + 'px'; graph.append(b); });
-  const data = el('textarea'); data.value = JSON.stringify({ ...p, history: h }, null, 1);
-  box.replaceChildren(el('h3', decodeURIComponent(k)), el('p', 'Mot de passe : ' + (p.pw || 'pas encore connu')), graph,
-    ...h.slice().reverse().map(x => el('p', `${day(x.start)} : ${x.min} min, ${x.chips || 0} pépites`)),
-    el('p', 'Toutes les données (modifiables, y compris "pw") :'), data,
-    el('button', 'Enregistrer ce joueur', async () => {
-      let n; try { n = JSON.parse(data.value); } catch { return toast('Format invalide.'); }
-      n.upd = Date.now();
-      if (n.pw !== p.pw) await api('auth/' + k, 'PUT', await hash(decodeURIComponent(k), n.pw));
-      await api('saves/' + k, 'PUT', n); toast('Joueur modifié');
+  const h = p.history || [];
+  const amount = input('Quantité (négative pour retirer)', 'number'), pw = input('Nouveau mot de passe');
+  const give = (field, text) => el('button', text, async () => {
+    const n = +amount.value; if (!n) return toast('Indique une quantité.');
+    await edit(k, s => { s[field] = Math.max(0, (s[field] || 0) + n); if (field === 'cookies' && n > 0) s.total = (s.total || 0) + n; });
+    toast('Modifié'); admin(k);
+  });
+  const data = el('textarea'); data.value = JSON.stringify(p, null, 1);
+  const raw = el('details'); raw.append(el('summary', 'Toutes les données'), data, el('button', 'Enregistrer les données', async () => {
+    let n; try { n = JSON.parse(data.value); } catch { return toast('Format invalide.'); }
+    await edit(k, s => { Object.keys(s).forEach(x => delete s[x]); Object.assign(s, n); }); toast('Enregistré'); admin(k);
+  }));
+  box.replaceChildren(
+    card('👤 ' + decodeURIComponent(k), el('p', 'Mot de passe : ' + (p.pw || 'pas encore connu')), el('p', `${Math.floor(p.chips || 0)} pépites, ${fmt(p.cookies || 0)} cookies, ${p.minutes || 0} min`)),
+    card('🎁 Donner ou retirer', amount, give('chips', 'Pépites'), give('cookies', 'Cookies')),
+    card('📈 Révisions', chart(daily(h, p.since || h[0]?.start || Date.now())), ...h.slice(-20).reverse().map(x => el('p', `${day(x.start)} : ${x.min} min`))),
+    card('🛠️ Compte', pw, el('button', 'Changer son mot de passe', async () => {
+      if (pw.value.length < 4) return toast('Au moins 4 caractères.');
+      await api('auth/' + k, 'PUT', await hash(decodeURIComponent(k), pw.value));
+      await edit(k, s => s.pw = pw.value); toast('Mot de passe changé'); admin(k);
     }),
-    el('button', 'Supprimer ce joueur', async () => { if (data.dataset.sure) { for (const d of ['saves/', 'auth/', 'players/']) await api(d + k, 'DELETE'); admin(); } else { data.dataset.sure = 1; toast('Touche encore pour confirmer.'); } }));
+    danger('Remettre à zéro', async () => { await edit(k, s => { s.chips = s.cookies = s.total = s.minutes = 0; s.owned = s.owned.map(() => 0); s.boost = s.boost.map(() => 0); s.history = []; }); admin(k); }),
+    danger('Supprimer le compte', async () => { for (const d of ['saves/', 'auth/', 'players/', 'subs/']) await api(d + k, 'DELETE'); admin(); }), raw));
+  box.scrollIntoView({ behavior: 'smooth' });
 }
 
 // ----- Amis et cartes -----
-const list = showPlayers, card = el('div'), evBox = el('div');
+const list = showPlayers, card2 = el('div'), evBox = el('div'), requests = el('div');
 const groupBtn = el('button', 'Lancer la fournée de groupe (+50 %)', launch);
-$('players').before(evBox); $('players').after(card, groupBtn);
+$('players').before(evBox, requests); $('players').after(card2, groupBtn);
+
+function addFriend(k) {
+  S.friends = [...new Set([...(S.friends || []), k])];
+  save(); toast('C’est envoyé ! Vous serez amis quand vous vous serez ajoutés tous les deux.'); showPlayers();
+}
+function showCard(k, name, p) {
+  const c = el('div'); c.className = 'card';
+  c.append(el('h3', '🪪 ' + name),
+    el('p', `${p.minutes || 0} min de révision, ${fmt(FACTORIES.reduce((t, f, i) => t + f[2] * (p.owned?.[i] || 0) * 2 ** (p.boost?.[i] || 0), 0))} cookies/s`),
+    el('p', `${fmt((p.history || []).reduce((t, h) => t + (h.chips || 0), 0))} pépites récoltées, ${fmt(p.chips || 0)} actuelles, ${fmt(p.cookies || 0)} cookies`),
+    el('button', 'Rejoindre sa fournée de groupe', () => join(k)),
+    el('button', 'Retirer des amis', () => { S.friends = S.friends.filter(x => x !== k); save(); card2.replaceChildren(); showPlayers(); }));
+  card2.replaceChildren(c); c.scrollIntoView({ behavior: 'smooth' });
+}
 showPlayers = async animate => {
   await list(animate);
-  if (!DB_URL) return;
-  const saves = Object.fromEntries(await rows('saves')), me = keyOf(user);
-  [...$('players').children].forEach(li => {
-    const k = keyOf(li.dataset.name), p = saves[k];
-    if (k === me || !p) return;
-    const mine = (S.friends || []).includes(k), mutual = mine && (p.friends || []).includes(me);
-    li.append(el('button', mutual ? '🪪' : mine ? '⏳' : (p.friends || []).includes(me) ? '🤝' : '➕', () => {
-      if (!mine) { S.friends = [...(S.friends || []), k]; save(); return showPlayers(); }
-      if (!mutual) return toast('En attente : ton copain doit t’ajouter aussi.');
-      card.replaceChildren(el('h3', li.dataset.name),
-        el('p', `${p.minutes} min de révision, ${fmt(FACTORIES.reduce((t, f, i) => t + f[2] * p.owned[i] * 2 ** p.boost[i], 0))} cookies/s`),
-        el('p', `${fmt((p.history || []).reduce((t, h) => t + h.chips, 0))} pépites récoltées, ${fmt(p.chips)} actuelles, ${fmt(p.cookies)} cookies`),
-        el('button', 'Rejoindre sa fournée de groupe', () => join(k)));
-    }));
-  });
-  const all = Object.entries(saves);
-  evBox.replaceChildren(...(await rows('events')).map(([, ev]) => {
-    const best = all.map(([k, p]) => [decodeURIComponent(k), score(p, ev)]).sort((a, b) => b[1] - a[1])[0];
-    return el('p', `🏆 ${ev.name} : ${ev.reward} pépites, du ${day(ev.start)} au ${day(ev.end)}. ${best?.[1] ? (Date.now() > ev.end ? 'Gagnant : ' : 'En tête : ') + best[0] + ' (' + best[1] + ')' : ''}`);
-  }));
+  if (!DB_URL || !user) return;
+  try {
+    const saves = Object.fromEntries(await rows('saves')), me = keyOf(user), asked = [];
+    [...$('players').children].forEach(li => {
+      const name = li.dataset.name, k = keyOf(name), p = saves[k] || {};
+      if (k === me || li.querySelector('button')) return;
+      const mine = (S.friends || []).includes(k), theirs = (p.friends || []).includes(me);
+      if (theirs && !mine) asked.push([k, name]);
+      li.append(el('button', mine && theirs ? '🪪 Carte' : mine ? '⏳ Envoyée' : theirs ? '🤝 Accepter' : '➕ Ajouter',
+        () => mine && theirs ? showCard(k, name, p) : mine ? toast('En attente : ton copain doit t’ajouter aussi.') : addFriend(k)));
+    });
+    requests.replaceChildren(...asked.map(([k, name]) => el('button', `🤝 ${name} veut être ton ami : accepter`, () => addFriend(k))));
+  } catch { toast('Amis indisponibles : vérifie la connexion et les règles Firebase.'); }
 };
 
 // ----- Fournée à plusieurs -----
@@ -104,9 +174,9 @@ function join(k) { room = k; toast('Groupe rejoint. Reste sur l’appli, ça dé
 async function launch() {
   room = keyOf(user);
   const g = await api('g/' + room) || {};
-  const n = [...new Set([room, ...Object.keys(g.m || {}).filter(k => Date.now() - g.m[k] < 10000)])];
+  const n = [...new Set([room, ...Object.keys(enc(g.m)).filter(k => Date.now() - enc(g.m)[k] < 10000)])];
   if (n.length < 2) return toast('Demande à tes amis de rejoindre ta fournée depuis ta carte, puis relance.');
-  await api('g/' + room, 'PUT', { m: Object.fromEntries(n.map(k => [k, Date.now()])), go: Date.now(), n });
+  await api('g/' + room, 'PUT', { m: Object.fromEntries(n.map(k => [decodeURIComponent(k), Date.now()])), go: Date.now(), n });
 }
 setInterval(async () => {
   if (!room || !user || document.hidden) return;
@@ -114,7 +184,7 @@ setInterval(async () => {
     await api(`g/${room}/m/${keyOf(user)}`, 'PUT', Date.now());
     const g = await api('g/' + room);
     if (!run && g.go && g.go !== lastGo && Date.now() - g.go < 15000) { lastGo = g.go; start(); run.group = g.go; }
-    else if (run?.group && (g.stop === run.group || g.n.some(k => Date.now() - g.m[k] > 20000))) finish(Date.now());
+    else if (run?.group && (g.stop === run.group || g.n.some(k => Date.now() - enc(g.m)[k] > 20000))) finish(Date.now());
   } catch {}
 }, 3000);
 const end = finish;
@@ -134,6 +204,7 @@ async function watch() {
   if (!user || !DB_URL) return;
   try {
     if (!run) { await pull(); await loadCfg(); }
+    if (CFG.news) once('news' + CFG.news.id, CFG.news.text);
     const now = new Date(), t = +now, saves = await rows('saves'), me = keyOf(user);
     if (CFG.reminder && now.toTimeString().slice(0, 5) >= CFG.reminder) once('day' + now.toDateString(), CFG.message || 'Va réviser !');
     for (const [id, ev] of await rows('events')) {
@@ -157,7 +228,7 @@ setInterval(watch, 30000);
 // ----- Notifications push (serveur externe) -----
 const VAPID = 'BINslFtvZmIGVhrFcJ7ssBIKYoTxU4rVua5A8GSRxUtMDh4m5I1kap7gB3bJPXQxtUkylU2rflMAkqOhswdgkAM';
 async function subscribe() {
-  if (!user || !DB_URL || window.Notification?.permission !== 'granted') return;
+  if (localStorage.getItem('cf-notif-off') || !user || !DB_URL || window.Notification?.permission !== 'granted') return;
   try {
     const reg = await navigator.serviceWorker.ready;
     const key = Uint8Array.from(atob(VAPID.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -167,10 +238,47 @@ async function subscribe() {
     localStorage.setItem('cf-push', 1);
   } catch { toast('Notifications push indisponibles sur cet appareil.'); }
 }
-$('mute').after(el('button', '🔔 Activer les notifications', async () => {
+const notifBtn = el('button'), muteBtn = $('mute');
+notifBtn.className = 'ghost'; muteBtn.after(notifBtn);
+const notifOn = () => window.Notification?.permission === 'granted' && !localStorage.getItem('cf-notif-off');
+function states() {
+  muteBtn.textContent = localStorage.getItem('cf-mute') ? '🔇 Sons : désactivés' : '🔊 Sons : activés ✅';
+  notifBtn.textContent = window.Notification?.permission === 'denied' ? '🔕 Notifications : bloquées par le téléphone' : notifOn() ? '🔔 Notifications : activées ✅' : '🔕 Notifications : désactivées';
+}
+muteBtn.onclick = () => { localStorage.getItem('cf-mute') ? localStorage.removeItem('cf-mute') : localStorage.setItem('cf-mute', 1); states(); };
+notifBtn.onclick = async () => {
   if (!window.Notification) return toast('Installe d’abord l’appli.');
-  if (await Notification.requestPermission() === 'granted') { await subscribe(); toast('Notifications activées'); }
-}));
+  if (notifOn()) {
+    localStorage.setItem('cf-notif-off', 1); localStorage.removeItem('cf-push');
+    try { await api('subs/' + keyOf(user), 'DELETE'); } catch {}
+  } else {
+    localStorage.removeItem('cf-notif-off');
+    if (await Notification.requestPermission() === 'granted') await subscribe();
+  }
+  states();
+};
+states();
+
+// ----- Page Events -----
+async function showEvents() {
+  if (!DB_URL) return $('events').replaceChildren(el('p', 'Les events ont besoin de Firebase.'));
+  try {
+    const [events, saves] = [await rows('events'), await rows('saves')], now = Date.now();
+    $('events').replaceChildren(...events.sort((a, b) => b[1].end - a[1].end).map(([, ev]) => {
+      const rank = saves.map(([k, p]) => [decodeURIComponent(k), score(p, ev)]).sort((a, b) => b[1] - a[1]);
+      const c = el('div'), over = now > ev.end; c.className = 'card';
+      c.append(el('h3', ev.name), el('p', 'But : gagner le plus de pépites pendant l’event.'),
+        el('p', `Du ${day(ev.start)} au ${day(ev.end)}`), el('p', `🎁 Récompense : ${ev.reward} pépites`),
+        el('p', over ? 'Terminé' : now < ev.start ? 'Bientôt' : '🔥 En cours'),
+        ...(over ? [el('h3', rank[0]?.[1] ? `👑 Gagnant : ${rank[0][0]}` : 'Aucun gagnant')] : []),
+        ...rank.map(([n, s], i) => el('p', `${['🥇', '🥈', '🥉'][i] || i + 1 + '.'} ${n} : ${s} pépites`)));
+      return c;
+    }));
+    if (!events.length) $('events').append(el('p', 'Aucun event pour le moment.'));
+  } catch { toast('Events indisponibles pour le moment.'); }
+}
+$('eventsTab').addEventListener('click', showEvents);
+setInterval(() => { if (user && !document.querySelector('[data-page=events]').hidden) showEvents(); }, 30000);
 setTimeout(subscribe, 3000);
 const out = $('logout').onclick;
 $('logout').onclick = async () => {
