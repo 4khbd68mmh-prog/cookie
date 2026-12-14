@@ -2,7 +2,7 @@
 const PASSWORD = 'cookie';
 const PER_MINUTE = 10;
 // Adresse de ta base Firebase (voir README), ex : 'https://xxx-default-rtdb.europe-west1.firebasedatabase.app'
-const DB_URL = 'https://cookie-73666-default-rtdb.europe-west1.firebasedatabase.app';
+const DB_URL = '';
 const GRACE = 10000; // absence tolérée (ms)
 const CHECK = 60 * 60000; // contrôle « toujours là ? » toutes les heures
 const ANSWER = 5 * 60000; // délai pour répondre
@@ -33,6 +33,51 @@ function bake() {
   S.cookies += made; S.total += made; S.last = now;
 }
 
+// Mot de passe personnel (seule son empreinte est enregistrée)
+const keyOf = n => encodeURIComponent(n.toLowerCase().replace(/[.#$\[\]\/]/g, '_'));
+async function hash(name, pass) {
+  const data = new TextEncoder().encode(keyOf(name) + ':' + pass);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+async function checkPass(name, pass) {
+  const local = read('cf:' + name);
+  let expected = local?.pass;
+  if (DB_URL) try {
+    const res = await fetch(`${DB_URL}/auth/${keyOf(name)}.json`);
+    if (res.ok) expected = await res.json() || (local?.synced ? null : local?.pass);
+  } catch {}
+  return expected ? await hash(name, pass) === expected : pass === PASSWORD;
+}
+
+// Animations
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function burst(x, y, count = 14, icon = '🍪') {
+  if (calm) return;
+  for (let i = 0; i < count; i++) {
+    const p = document.createElement('span');
+    p.className = 'particle'; p.textContent = icon;
+    p.style.left = x + 'px'; p.style.top = y + 'px';
+    document.body.append(p);
+    const a = Math.random() * Math.PI * 2, d = 60 + Math.random() * 140;
+    p.animate([
+      { transform: 'translate(-50%,-50%) scale(.4)', opacity: 1 },
+      { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) rotate(${a * 120}deg) scale(1.3)`, opacity: 1, offset: .6 },
+      { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d + 160}px) rotate(${a * 220}deg)`, opacity: 0 }
+    ], { duration: 900 + Math.random() * 500, easing: 'cubic-bezier(.2,.8,.4,1)' }).onfinish = () => p.remove();
+  }
+}
+const party = () => [0, 250, 500].forEach((t, i) => setTimeout(() => burst(innerWidth * [.5, .2, .8][i], innerHeight * .35, 24, ['🍪', '✨', '🎉'][i]), t));
+const stagger = els => calm || els.forEach((el, i) => el.animate(
+  [{ opacity: 0, transform: 'translateX(60px) scale(.9)' }, { opacity: 1, transform: 'none' }],
+  { duration: 450, delay: i * 80, easing: 'cubic-bezier(.3,1.5,.5,1)', fill: 'backwards' }));
+// pluie de cookies en fond
+if (!calm) for (let i = 0; i < 14; i++) {
+  const c = document.createElement('span');
+  c.className = 'fall'; c.textContent = '🍪';
+  c.style.cssText = `left:${Math.random() * 95}%;font-size:${14 + Math.random() * 24}px;animation-duration:${9 + Math.random() * 12}s;animation-delay:-${Math.random() * 20}s`;
+  document.body.prepend(c);
+}
+
 function login(name) {
   user = name;
   S = read('cf:' + name) || { chips: 0, cookies: 0, total: 0, minutes: 0, owned: FACTORIES.map(() => 0), boost: FACTORIES.map(() => 0), last: Date.now(), run: null };
@@ -46,6 +91,7 @@ function login(name) {
 
 function render() {
   if (!S) return;
+  if (!calm && $('chips').textContent !== fmt(S.chips)) $('chips').animate([{ fontSize: '1.7em' }, { fontSize: '1em' }], 400);
   $('chips').textContent = fmt(S.chips);
   $('cookies').textContent = fmt(S.cookies);
   $('cps').textContent = fmt(cps());
@@ -62,7 +108,7 @@ async function publish() {
   try { await fetch(`${DB_URL}/players/${key}.json`, { method: 'PUT', body: JSON.stringify(me) }); } catch {}
 }
 
-async function showPlayers() {
+async function showPlayers(animate) {
   const info = $('socialInfo');
   if (!DB_URL) return info.textContent = 'Classement pas encore activé : ajoute DB_URL dans app.js (voir README).';
   try {
@@ -72,7 +118,7 @@ async function showPlayers() {
     const list = Object.values(await res.json() || {}).sort((a, b) => b.total - a.total);
     $('players').replaceChildren(...list.map((p, i) => {
       const li = document.createElement('li'), who = document.createElement('div'), info = document.createElement('small'), score = document.createElement('b');
-      who.textContent = `${i + 1}. ${p.name}` + (p.focus && Date.now() - p.seen < 60000 ? ' (en fournée)' : '');
+      who.textContent = `${['🥇', '🥈', '🥉'][i] || i + 1 + '.'} ${p.name}` + (p.focus && Date.now() - p.seen < 60000 ? ' (en fournée)' : '');
       info.textContent = `${fmt(p.minutes)} min sans scroller, ${fmt(p.cps)} cookies/s`;
       who.append(info);
       score.textContent = fmt(p.total);
@@ -80,6 +126,7 @@ async function showPlayers() {
       if (p.name === user) li.className = 'me';
       return li;
     }));
+    if (animate) stagger([...$('players').children]);
     info.textContent = 'Classement par cookies cuits en tout.';
   } catch { info.textContent = 'Impossible de charger le classement. Vérifie ta connexion et la base.'; }
 }
@@ -101,6 +148,8 @@ $('shop').onclick = e => {
   const cost = +b.dataset.cost;
   if ('buy' in b.dataset) { S.chips -= cost; S.owned[b.dataset.buy]++; }
   else { S.cookies -= cost; S.boost[b.dataset.boost]++; }
+  const r = b.getBoundingClientRect();
+  burst(r.x + r.width / 2, r.y + r.height / 2, 16, 'buy' in b.dataset ? '🍪' : '⚡');
   save(); renderShop();
 };
 
@@ -144,6 +193,7 @@ function finish(end) {
   wakeLock?.release().catch(() => {}); wakeLock = null;
   toast(`${asleep ? 'Pas de réponse au contrôle. ' : ''}Fournée terminée : ${min} min, +${won + bonus} pépites`);
   render(); publish();
+  if (won) party();
 }
 
 function tick() {
@@ -168,11 +218,28 @@ document.addEventListener('visibilitychange', () => {
   if (run) keepAwake();
 });
 
-$('enter').onclick = () => {
+$('enter').onclick = async () => {
   const name = $('name').value.trim();
   if (!name) return $('error').textContent = 'Choisis un pseudo.';
-  if ($('pass').value !== PASSWORD) return $('error').textContent = 'Mauvais mot de passe. Demande-le à la bande.';
-  login(name); renderShop();
+  if (!await checkPass(name, $('pass').value)) {
+    if (!calm) $('pass').animate({ transform: ['none', 'translateX(-12px)', 'translateX(12px)', 'translateX(-8px)', 'none'] }, 400);
+    return $('error').textContent = 'Mauvais mot de passe.';
+  }
+  $('pass').value = '';
+  login(name); renderShop(); party();
+};
+$('changePass').onclick = async () => {
+  const next = $('newPass').value;
+  if (next.length < 4) return toast('Au moins 4 caractères.');
+  if (!await checkPass(user, $('oldPass').value)) return toast('Mot de passe actuel incorrect.');
+  const h = await hash(user, next);
+  if (DB_URL) try {
+    const res = await fetch(`${DB_URL}/auth/${keyOf(user)}.json`, { method: 'PUT', body: JSON.stringify(h) });
+    if (!res.ok) throw new Error();
+  } catch { return toast('Non enregistré : vérifie la connexion et les règles Firebase.'); }
+  S.pass = h; S.synced = !!DB_URL; save();
+  $('oldPass').value = $('newPass').value = '';
+  toast('Mot de passe changé'); burst(innerWidth / 2, innerHeight / 2, 20, '🔒');
 };
 $('pass').onkeydown = e => { if (e.key === 'Enter') $('enter').click(); };
 $('start').onclick = start;
@@ -192,7 +259,8 @@ $('durations').onclick = e => {
 all('[data-tab]').forEach(t => t.onclick = () => {
   all('[data-tab]').forEach(x => x.classList.toggle('on', x === t));
   all('[data-page]').forEach(p => p.hidden = p.dataset.page !== t.dataset.tab);
-  if (t.dataset.tab === 'social') showPlayers();
+  if (t.dataset.tab === 'social') showPlayers(true);
+  if (t.dataset.tab === 'shop') stagger([...$('shop').children]);
 });
 $('share').onclick = async () => {
   const text = `${user} sur Cookie Focus : ${fmt(S.minutes)} min sans scroller et ${fmt(S.total)} cookies. Qui fait mieux ?`;

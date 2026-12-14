@@ -17,7 +17,7 @@
   <h1>Cookie Focus</h1>
   <p>Pose ton téléphone, ta boulangerie travaille.</p>
   <input id="name" placeholder="Ton pseudo" maxlength="20" autocomplete="username">
-  <input id="pass" type="password" placeholder="Mot de passe de la bande" autocomplete="current-password">
+  <input id="pass" type="password" placeholder="Mot de passe (bande ou perso)" autocomplete="current-password">
   <button id="enter">Entrer</button>
   <p id="error" role="alert"></p>
 </section>
@@ -50,6 +50,10 @@
   <div data-page="me" hidden>
     <h2 id="hello"></h2>
     <p id="stats"></p>
+    <h3>Changer mon mot de passe</h3>
+    <input id="oldPass" type="password" placeholder="Mot de passe actuel" autocomplete="current-password">
+    <input id="newPass" type="password" placeholder="Nouveau mot de passe" autocomplete="new-password">
+    <button id="changePass">Changer le mot de passe</button>
     <button id="share">Partager mon score aux copains</button>
     <button id="logout" class="ghost">Se déconnecter</button>
   </div>

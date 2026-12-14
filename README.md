@@ -11,13 +11,16 @@
 
 Mot de passe par défaut : `cookie` (à changer en haut de `app.js`).
 
+## Mot de passe personnel
+Profil > Changer mon mot de passe. Il protège le pseudo sur les autres téléphones seulement si le classement Firebase est activé. Oublié : supprime `auth/pseudo` dans Firebase.
+
 ## Anti-triche
 Toutes les heures, un bouton « Je suis toujours là » apparaît (son et vibration selon le téléphone). Sans réponse en 5 minutes, la fournée s'arrête et le temps depuis la dernière confirmation est perdu.
 
 ## Activer le classement entre copains
 1. Sur https://console.firebase.google.com, crée un projet (offre gratuite).
 2. Crée une « Realtime Database ».
-3. Onglet Règles, colle puis publie : `{"rules":{"players":{".read":true,".write":true}}}`
+3. Onglet Règles, colle puis publie : `{"rules":{"players":{".read":true,".write":true},"auth":{".read":true,".write":true}}}`
 4. Copie l'adresse de la base dans `DB_URL` en haut de `app.js`, sans `/` final.
 
 Ces règles laissent toute personne connaissant l'adresse lire et modifier les scores.
