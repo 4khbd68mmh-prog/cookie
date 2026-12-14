@@ -85,7 +85,7 @@ nav button{flex:none;max-width:none;display:flex;align-items:center;gap:12px;fon
 header span{cursor:pointer}
 dialog{max-width:min(400px,90vw);border:2px solid var(--butter);border-radius:22px;background:#2b1d44;color:var(--dough);text-align:center}
 dialog::backdrop{background:#000a}
-#mute+button{width:100%}
+#mute+button,#logout,.card>.ghost{width:100%}
 #session:has(#check:not([hidden])){animation:flash 1s infinite}
 @keyframes flash{50%{background:#8a7440}}
 #shop li:nth-child(7)>div:first-child::before{content:"⚛️"}#shop li:nth-child(8)>div:first-child::before{content:"🌀"}#shop li:nth-child(9)>div:first-child::before{content:"🪐"}#shop li:nth-child(10)>div:first-child::before{content:"🌌"}

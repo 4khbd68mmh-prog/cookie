@@ -7,7 +7,7 @@ const day = t => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeS
 const score = (s, ev) => (s.history || []).filter(h => h.start >= ev.start && h.start < ev.end).reduce((t, h) => t + (h.chips || 0), 0);
 function notify(msg) {
   toast(msg);
-  if (!run && !localStorage.getItem('cf-push') && !localStorage.getItem('cf-notif-off') && window.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification('Cookie Focus 🍪', { body: msg, icon: 'icon-192.png' }));
+  if (!run && !localStorage.getItem('cf-push') && !localStorage.getItem('cf-notif-off') && window.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification('Cookie Focus 🍪', { body: msg, tag: msg, icon: 'icon-192.png' }));
 }
 const once = (id, msg) => { if (localStorage.getItem('n:' + id)) return; localStorage.setItem('n:' + id, 1); notify(msg); };
 const loadCfg = async () => { try { if (DB_URL) Object.assign(CFG, await api('config')); } catch {} };
@@ -245,7 +245,7 @@ function states() {
   muteBtn.textContent = localStorage.getItem('cf-mute') ? '🔇 Sons : désactivés' : '🔊 Sons : activés ✅';
   notifBtn.textContent = window.Notification?.permission === 'denied' ? '🔕 Notifications : bloquées par le téléphone' : notifOn() ? '🔔 Notifications : activées ✅' : '🔕 Notifications : désactivées';
 }
-muteBtn.onclick = () => { localStorage.getItem('cf-mute') ? localStorage.removeItem('cf-mute') : localStorage.setItem('cf-mute', 1); states(); };
+muteBtn.onclick = () => { localStorage.getItem('cf-mute') ? localStorage.removeItem('cf-mute') : localStorage.setItem('cf-mute', 1); states(); sound(660, 990); };
 notifBtn.onclick = async () => {
   if (!window.Notification) return toast('Installe d’abord l’appli.');
   if (notifOn()) {
@@ -258,6 +258,7 @@ notifBtn.onclick = async () => {
   states();
 };
 states();
+document.querySelector('[data-tab=me]').addEventListener('click', () => { states(); subscribe(); });
 
 // ----- Page Events -----
 async function showEvents() {
@@ -286,3 +287,29 @@ $('logout').onclick = async () => {
   try { await api('subs/' + keyOf(user), 'DELETE'); } catch {}
   out();
 };
+
+// ----- Actualisation -----
+const VERSION_FILES = ['index.html', 'style.css', 'app.js', 'extra.js', 'config.js'];
+const version = () => Promise.all(VERSION_FILES.map(f => fetch(f, { cache: 'no-cache' }).then(r => { if (!r.ok) throw 1; return r.text(); }))).then(t => t.join(''));
+let loaded = null;
+version().then(v => loaded = v).catch(() => {});
+
+// recharge l'appli si une nouvelle version est en ligne (jamais pendant une fournée ou une saisie)
+async function update() {
+  if (run || document.hidden || ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  try { const v = await version(); if (loaded && v !== loaded) location.reload(); else loaded = v; } catch {}
+}
+// rafraîchit la page affichée
+async function refresh() {
+  if (!user || run || $('app').hidden) return;
+  await pull(); await loadCfg();
+  render(); renderShop(); profile(); publish();
+  if (!document.querySelector('[data-page=social]').hidden) showPlayers();
+  if (!document.querySelector('[data-page=events]').hidden) showEvents();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { update(); refresh(); } });
+addEventListener('online', refresh);
+setInterval(update, 5 * 60000);
+all('[data-tab]').forEach(t => t.addEventListener('click', () => { if (t.dataset.tab === 'shop' || t.dataset.tab === 'me') pull().then(() => { renderShop(); profile(); }); }));
+const reloadBtn = el('button', '🔄 Actualiser l’appli', () => location.reload());
+reloadBtn.className = 'ghost'; $('logout').before(reloadBtn);

@@ -193,16 +193,17 @@ async function keepAwake() {
 }
 
 let audio = null, lastBeep = 0;
-function sound(...notes) {
+async function sound(...notes) {
   if (localStorage.getItem('cf-mute') || !audio) return;
+  if (audio.state !== 'running') try { await Promise.race([audio.resume(), new Promise((_, no) => setTimeout(no, 500))]); } catch { return; }
   notes.forEach((f, i) => {
     const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .13;
     o.frequency.value = f; g.gain.setValueAtTime(.2, t); g.gain.exponentialRampToValueAtTime(.001, t + .25);
     o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .25);
   });
 }
-const wakeAudio = () => { try { audio ||= new AudioContext(); audio.resume(); } catch {} };
-document.addEventListener('pointerdown', wakeAudio);
+const wakeAudio = () => { try { if (!audio || audio.state === 'closed') audio = new AudioContext(); if (audio.state !== 'running') audio.resume(); } catch {} };
+['pointerdown', 'touchend', 'click'].forEach(t => document.addEventListener(t, wakeAudio, true));
 
 function start() {
   const now = Date.now();
