@@ -2,7 +2,7 @@
 const PASSWORD = 'cookie';
 const PER_MINUTE = 10;
 // Adresse de ta base Firebase (voir README), ex : 'https://xxx-default-rtdb.europe-west1.firebasedatabase.app'
-const DB_URL = '';
+const DB_URL = 'https://cookie-73666-default-rtdb.europe-west1.firebasedatabase.app';
 const GRACE = 10000; // absence tolérée (ms)
 const CHECK = 60 * 60000; // contrôle « toujours là ? » toutes les heures
 const ANSWER = 5 * 60000; // délai pour répondre
