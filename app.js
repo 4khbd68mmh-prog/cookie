@@ -1,8 +1,6 @@
+const CFG = { cost: RENAME_COST, bonus: BONUS_PER_MIN, site: SITE_URL };
 // Réglages : change le mot de passe et l'équilibrage ici
-const PASSWORD = 'cookie';
 const PER_MINUTE = 10;
-// Adresse de ta base Firebase (voir README), ex : 'https://xxx-default-rtdb.europe-west1.firebasedatabase.app'
-const DB_URL = 'https://cookie-73666-default-rtdb.europe-west1.firebasedatabase.app';
 const GRACE = 10000; // absence tolérée (ms)
 const CHECK = 60 * 60000; // contrôle « toujours là ? » toutes les heures
 const ANSWER = 5 * 60000; // délai pour répondre
@@ -18,7 +16,21 @@ const fmt = n => Intl.NumberFormat('fr-FR', { notation: n >= 1e6 ? 'compact' : '
 let user = null, S = null, goal = 25, run = null, wakeLock = null;
 
 const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-const save = () => { if (user) localStorage.setItem('cf:' + user, JSON.stringify(S)); };
+const store = () => { if (user) localStorage.setItem('cf:' + user, JSON.stringify(S)); };
+const api = (path, method = 'GET', body) => fetch(`${DB_URL}/${path}.json`, { method, body: body === undefined ? undefined : JSON.stringify(body) })
+  .then(r => { if (!r.ok) throw new Error(); return r.json(); });
+// sauvegarde sur le téléphone ET en ligne
+function save() {
+  S.upd = Date.now(); store();
+  if (DB_URL) api('saves/' + keyOf(user), 'PUT', { ...S, run: null }).catch(() => {});
+}
+async function pull() {
+  if (!DB_URL) return;
+  try {
+    const r = await api('saves/' + keyOf(user));
+    if (r && r.upd > (S.upd || 0)) { S = { ...S, ...r, run: S.run }; store(); }
+  } catch {}
+}
 const cps = () => FACTORIES.reduce((t, f, i) => t + f[2] * S.owned[i] * 2 ** S.boost[i], 0);
 const boostCost = i => FACTORIES[i][2] * 600 * 5 ** S.boost[i];
 
@@ -28,65 +40,33 @@ function toast(msg) {
   toast.t = setTimeout(() => $('toast').textContent = '', 4000);
 }
 
-function bake() {
-  const now = Date.now(), made = cps() * Math.max(0, now - S.last) / 1000;
-  S.cookies += made; S.total += made; S.last = now;
-}
-
-// Mot de passe personnel (seule son empreinte est enregistrée)
-const keyOf = n => encodeURIComponent(n.toLowerCase().replace(/[.#$\[\]\/]/g, '_'));
-async function hash(name, pass) {
-  const data = new TextEncoder().encode(keyOf(name) + ':' + pass);
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(x => x.toString(16).padStart(2, '0')).join('');
-}
-async function checkPass(name, pass) {
-  const local = read('cf:' + name);
-  let expected = local?.pass;
-  if (DB_URL) try {
-    const res = await fetch(`${DB_URL}/auth/${keyOf(name)}.json`);
-    if (res.ok) expected = await res.json() || (local?.synced ? null : local?.pass);
-  } catch {}
-  return expected ? await hash(name, pass) === expected : pass === PASSWORD;
-}
-
-// Animations
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-function burst(x, y, count = 14, icon = '🍪') {
-  if (calm) return;
-  for (let i = 0; i < count; i++) {
-    const p = document.createElement('span');
-    p.className = 'particle'; p.textContent = icon;
-    p.style.left = x + 'px'; p.style.top = y + 'px';
-    document.body.append(p);
-    const a = Math.random() * Math.PI * 2, d = 60 + Math.random() * 140;
-    p.animate([
-      { transform: 'translate(-50%,-50%) scale(.4)', opacity: 1 },
-      { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) rotate(${a * 120}deg) scale(1.3)`, opacity: 1, offset: .6 },
-      { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d + 160}px) rotate(${a * 220}deg)`, opacity: 0 }
-    ], { duration: 900 + Math.random() * 500, easing: 'cubic-bezier(.2,.8,.4,1)' }).onfinish = () => p.remove();
-  }
-}
-const party = () => [0, 250, 500].forEach((t, i) => setTimeout(() => burst(innerWidth * [.5, .2, .8][i], innerHeight * .35, 24, ['🍪', '✨', '🎉'][i]), t));
-const stagger = els => calm || els.forEach((el, i) => el.animate(
-  [{ opacity: 0, transform: 'translateX(60px) scale(.9)' }, { opacity: 1, transform: 'none' }],
-  { duration: 450, delay: i * 80, easing: 'cubic-bezier(.3,1.5,.5,1)', fill: 'backwards' }));
-// pluie de cookies en fond
-if (!calm) for (let i = 0; i < 14; i++) {
-  const c = document.createElement('span');
-  c.className = 'fall'; c.textContent = '🍪';
-  c.style.cssText = `left:${Math.random() * 95}%;font-size:${14 + Math.random() * 24}px;animation-duration:${9 + Math.random() * 12}s;animation-delay:-${Math.random() * 20}s`;
-  document.body.prepend(c);
-}
-
-function login(name) {
+async function login(name) {
   user = name;
-  S = read('cf:' + name) || { chips: 0, cookies: 0, total: 0, minutes: 0, owned: FACTORIES.map(() => 0), boost: FACTORIES.map(() => 0), last: Date.now(), run: null };
+  const fresh = { chips: 0, cookies: 0, total: 0, minutes: 0, owned: FACTORIES.map(() => 0), boost: FACTORIES.map(() => 0), history: [], since: Date.now(), run: null };
+  S = { ...fresh, ...read('cf:' + name) };
   localStorage.setItem('cf-user', name);
+  await pull();
   $('login').hidden = true; $('app').hidden = false;
   $('hello').textContent = 'Salut ' + name;
-  // fournée interrompue par la fermeture de l'appli
+  $('link').value = CFG.site || location.origin + location.pathname;
   if (S.run) { run = S.run; finish(run.seen); }
-  bake(); render();
+  render(); renderShop(); profile();
+}
+
+function profile() {
+  const day = t => new Date(t).toLocaleDateString('fr-CA'), per = {};
+  (S.history || []).forEach(h => per[day(h.start)] = (per[day(h.start)] || 0) + h.min);
+  const days = [], d = new Date(S.since);
+  for (d.setHours(12, 0, 0, 0); day(d) <= day(Date.now()); d.setDate(d.getDate() + 1)) days.push([day(d), per[day(d)] || 0]);
+  const max = Math.max(1, ...days.map(x => x[1]));
+  $('since').textContent = 'Tu joues depuis le ' + new Date(S.since).toLocaleDateString('fr-FR') + '. Minutes sans scroller par jour :';
+  $('graph').replaceChildren(...days.map(([date, min]) => {
+    const bar = document.createElement('i');
+    bar.style.height = 4 + 96 * min / max + 'px';
+    bar.title = `${date} : ${min} min`;
+    bar.onclick = () => toast(bar.title);
+    return bar;
+  }));
 }
 
 function render() {
@@ -122,7 +102,7 @@ async function showPlayers(animate) {
       info.textContent = `${fmt(p.minutes)} min sans scroller, ${fmt(p.cps)} cookies/s`;
       who.append(info);
       score.textContent = fmt(p.total);
-      li.append(who, score);
+      li.append(who, score); li.dataset.name = p.name;
       if (p.name === user) li.className = 'me';
       return li;
     }));
@@ -144,13 +124,13 @@ function renderShop() {
 $('shop').onclick = e => {
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
-  bake();
   const cost = +b.dataset.cost;
   if ('buy' in b.dataset) { S.chips -= cost; S.owned[b.dataset.buy]++; }
   else { S.cookies -= cost; S.boost[b.dataset.boost]++; }
   const r = b.getBoundingClientRect();
   burst(r.x + r.width / 2, r.y + r.height / 2, 16, 'buy' in b.dataset ? '🍪' : '⚡');
-  save(); renderShop();
+  sound(523, 784);
+  save(); renderShop(); publish();
 };
 
 async function keepAwake() {
@@ -158,62 +138,72 @@ async function keepAwake() {
 }
 
 let audio = null, lastBeep = 0;
-function beep() {
-  navigator.vibrate?.([300, 150, 300]);
-  if (!audio) return;
-  const o = audio.createOscillator();
-  o.frequency.value = 880; o.connect(audio.destination);
-  o.start(); o.stop(audio.currentTime + 0.4);
+function sound(...notes) {
+  if (localStorage.getItem('cf-mute') || !audio) return;
+  notes.forEach((f, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .13;
+    o.frequency.value = f; g.gain.setValueAtTime(.2, t); g.gain.exponentialRampToValueAtTime(.001, t + .25);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .25);
+  });
 }
+const wakeAudio = () => { try { audio ||= new AudioContext(); audio.resume(); } catch {} };
+document.addEventListener('pointerdown', wakeAudio);
 
 function start() {
-  try { audio ||= new AudioContext(); audio.resume(); } catch {}
   const now = Date.now();
+  if (window.Notification?.permission === 'default') Notification.requestPermission();
   run = S.run = { start: now, seen: now, ok: now, goal };
-  $('check').hidden = true;
-  save();
-  $('session').hidden = false;
+  store();
+  $('check').hidden = true; $('session').hidden = false;
+  sound(440, 660, 880);
   keepAwake(); tick(); publish();
 }
 
-// Seul le temps jusqu'à "end" est compté
+// Les usines ne produisent que pendant la fournée, jusqu'à "end"
 function finish(end) {
   if (!run) return;
-  // sans réponse au contrôle, on ne compte que jusqu'à la dernière confirmation
   const asleep = end - (run.ok ?? run.start) >= CHECK + ANSWER;
   if (asleep) end = run.ok ?? run.start;
-  const max = run.goal || Infinity;
-  const min = Math.min(max, Math.floor((end - run.start) / 60000));
-  const won = min * PER_MINUTE;
-  const bonus = run.goal && min >= run.goal ? Math.round(won * 0.2) : 0;
-  S.chips += won + bonus; S.minutes += min;
+  const sec = Math.max(0, (end - run.start) / 1000), min = Math.floor(sec / 60);
+  const reached = run.goal && min >= run.goal;
+  const keep = run.goal && !reached ? 1 - PENALTY : 1;
+  const bonus = reached ? Math.round(run.goal * PER_MINUTE * run.goal * CFG.bonus / 100) : 0;
+  const chips = Math.floor(min * PER_MINUTE * keep) + bonus, made = cps() * sec * keep;
+  S.chips += chips; S.cookies += made; S.total += made; S.minutes += min;
+  if (min) S.history = [...(S.history || []), { start: run.start, min, chips }];
   run = S.run = null;
   save();
   $('session').hidden = true;
   wakeLock?.release().catch(() => {}); wakeLock = null;
-  toast(`${asleep ? 'Pas de réponse au contrôle. ' : ''}Fournée terminée : ${min} min, +${won + bonus} pépites`);
-  render(); publish();
-  if (won) party();
+  toast(`${asleep ? 'Pas de réponse au contrôle. ' : ''}${keep < 1 ? 'Coupée avant l’objectif : -' + PENALTY * 100 + ' %. ' : ''}+${chips} pépites, +${fmt(made)} cookies`);
+  sound(880, 660, 990);
+  render(); profile(); publish();
+  if (chips) party();
 }
 
 function tick() {
   if (!run || document.hidden) return;
   const now = Date.now();
   if (now - run.seen > GRACE) return finish(run.seen);
-  run.seen = now; save();
-  const sec = Math.floor((now - run.start) / 1000);
-  const shown = run.goal ? Math.max(0, run.goal * 60 - sec) : sec;
-  $('timer').textContent = String(Math.floor(shown / 60)).padStart(2, '0') + ':' + String(shown % 60).padStart(2, '0');
-  $('earned').textContent = Math.floor(sec / 60) * PER_MINUTE;
-  if (run.goal && shown === 0) { navigator.vibrate?.(400); return finish(now); }
   const late = now - (run.ok ?? run.start);
   if (late >= CHECK + ANSWER) return finish(now);
+  run.seen = now;
+  const sec = Math.floor((now - run.start) / 1000);
+  // objectif atteint : la fournée continue en chronomètre
+  if (run.goal && sec >= run.goal * 60 && !run.done) { run.done = true; sound(660, 880, 1100, 1320); party(); toast('Objectif atteint, bonus gagné ! Le chrono continue.'); }
+  store();
+  const shown = run.goal && !run.done ? run.goal * 60 - sec : sec;
+  $('timer').textContent = String(Math.floor(shown / 60)).padStart(2, '0') + ':' + String(shown % 60).padStart(2, '0');
+  $('earned').textContent = Math.floor(sec / 60) * PER_MINUTE;
+  $('baked').textContent = fmt(cps() * sec);
   $('check').hidden = late < CHECK;
-  if (late >= CHECK && now - lastBeep > 30000) { lastBeep = now; beep(); }
+  if (late >= CHECK && now - lastBeep > 30000) { lastBeep = now; navigator.vibrate?.([300, 150, 300]); sound(880, 880, 880); }
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (run) { run.seen = Date.now(); save(); } return; }
+  if (document.hidden) { if (run) { run.seen = Date.now(); store(); navigator.serviceWorker?.controller?.postMessage('left'); } return; }
+  navigator.serviceWorker?.controller?.postMessage('back');
+  if (S && !run) pull().then(renderShop);
   tick();
   if (run) keepAwake();
 });
@@ -226,7 +216,7 @@ $('enter').onclick = async () => {
     return $('error').textContent = 'Mauvais mot de passe.';
   }
   $('pass').value = '';
-  login(name); renderShop(); party();
+  await login(name); party();
 };
 $('changePass').onclick = async () => {
   const next = $('newPass').value;
@@ -239,7 +229,7 @@ $('changePass').onclick = async () => {
   } catch { return toast('Non enregistré : vérifie la connexion et les règles Firebase.'); }
   S.pass = h; S.synced = !!DB_URL; save();
   $('oldPass').value = $('newPass').value = '';
-  toast('Mot de passe changé'); burst(innerWidth / 2, innerHeight / 2, 20, '🔒');
+  save(); toast('Mot de passe changé'); burst(innerWidth / 2, innerHeight / 2, 20, '🔒');
 };
 $('pass').onkeydown = e => { if (e.key === 'Enter') $('enter').click(); };
 $('start').onclick = start;
@@ -269,14 +259,54 @@ $('share').onclick = async () => {
     else { await navigator.clipboard.writeText(text); toast('Score copié'); }
   } catch {}
 };
-$('logout').onclick = () => { bake(); save(); localStorage.removeItem('cf-user'); location.reload(); };
+$('logout').onclick = () => { save(); localStorage.removeItem('cf-user'); location.reload(); };
 
-setInterval(() => { if (!S) return; tick(); bake(); save(); render(); }, 1000);
+setInterval(() => { if (!S) return; tick(); render(); }, 1000);
 // Mise à jour du score et du classement toutes les 20 s
 setInterval(() => {
   if (document.hidden) return;
   if (!document.querySelector('[data-page=social]').hidden) showPlayers(); else publish();
 }, 20000);
 const last = localStorage.getItem('cf-user');
-if (last) { login(last); renderShop(); }
+// L'appli doit être installée
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone || location.hostname === 'localhost';
+if (!installed) {
+  const ua = navigator.userAgent;
+  $('login').hidden = true; $('install').hidden = false;
+  $('how').textContent = /iPhone|iPad/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1)
+    ? 'iPhone / iPad : ouvre ce lien dans Safari, touche Partager, puis « Sur l’écran d’accueil ».'
+    : /Android/.test(ua) ? 'Android : dans Chrome, menu ⋮, puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».'
+    : 'Ordinateur : dans Chrome ou Edge, clique sur l’icône d’installation dans la barre d’adresse.';
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); $('installBtn').hidden = false; $('installBtn').onclick = () => e.prompt(); });
+} else if (last) login(last);
+
+$('copy').onclick = () => navigator.clipboard.writeText($('link').value).then(() => toast('Lien copié'));
+$('shareLink').onclick = () => navigator.share?.({ title: 'Cookie Focus', url: $('link').value }).catch(() => {});
+$('mute').onclick = () => {
+  localStorage.getItem('cf-mute') ? localStorage.removeItem('cf-mute') : localStorage.setItem('cf-mute', 1);
+  toast(localStorage.getItem('cf-mute') ? 'Sons coupés' : 'Sons activés');
+};
+$('custom').oninput = e => {
+  goal = Math.min(240, Math.max(0, Math.floor(e.target.value) || 0));
+  all('#durations button').forEach(x => x.classList.remove('on'));
+  $('goalText').textContent = goal ? goal + ' min' : 'Libre';
+};
+$('rename').onclick = async () => {
+  const name = $('newName').value.trim(), pass = $('namePass').value, old = user;
+  if (!name || keyOf(name) === keyOf(old)) return toast('Choisis un autre pseudo.');
+  if (S.cookies < CFG.cost) return toast(`Il faut ${fmt(CFG.cost)} cookies.`);
+  if (!await checkPass(old, pass)) return toast('Mot de passe incorrect.');
+  try {
+    if (read('cf:' + name) || DB_URL && (await api('saves/' + keyOf(name)) || await api('auth/' + keyOf(name)))) return toast('Pseudo déjà pris.');
+    if (S.pass) S.pass = await hash(name, pass);
+    S.cookies -= CFG.cost;
+    if (DB_URL) {
+      if (S.pass) await api('auth/' + keyOf(name), 'PUT', S.pass);
+      await api('saves/' + keyOf(name), 'PUT', S);
+      for (const p of ['auth/', 'saves/', 'players/']) await api(p + keyOf(old), 'DELETE');
+    }
+  } catch { return toast('Connexion impossible.'); }
+  user = name; save(); localStorage.removeItem('cf:' + old); localStorage.setItem('cf-user', name);
+  location.reload();
+};
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

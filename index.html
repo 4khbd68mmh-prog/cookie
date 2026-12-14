@@ -12,6 +12,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<section id="install" class="screen" hidden>
+  <h1>Installe Cookie Focus</h1>
+  <p id="how"></p>
+  <button id="installBtn" hidden>Installer</button>
+  <p>Ouvre ensuite l’appli depuis ton écran d’accueil.</p>
+</section>
+
 <section id="login" class="screen">
   <img src="icon-192.png" alt="" width="120">
   <h1>Cookie Focus</h1>
@@ -31,8 +38,9 @@
       <button data-min="15">15 min</button><button data-min="25" class="on">25 min</button>
       <button data-min="60">1 h</button><button data-min="0">Libre</button>
     </div>
+    <input id="custom" type="number" min="1" max="240" placeholder="Ma durée (minutes)">
     <button id="start">Lancer la fournée</button>
-    <p>10 pépites par minute, +20 % si tu tiens l’objectif.<br>Garde l’appli ouverte : la quitter plus de 10 secondes (ou verrouiller) arrête la fournée.</p>
+    <p>10 pépites par minute. Plus l’objectif est long, plus le bonus est gros, mais couper avant fait perdre 20 %.<br>Garde l’appli ouverte : la quitter plus de 10 secondes (ou verrouiller) arrête la fournée.</p>
   </div>
 
   <div data-page="shop" hidden>
@@ -50,6 +58,12 @@
   <div data-page="me" hidden>
     <h2 id="hello"></h2>
     <p id="stats"></p>
+    <p id="since"></p><div id="graph"></div>
+    <h3>Inviter un copain</h3>
+    <input id="link" readonly><button id="copy">📋 Copier</button> <button id="shareLink">📤 Partager</button>
+    <h3>Changer de pseudo </h3>
+    <input id="newName" placeholder="Nouveau pseudo" maxlength="20"><input id="namePass" type="password" placeholder="Mot de passe"><button id="rename">Changer de pseudo</button>
+    <p><button id="mute" class="ghost">🔊 Sons oui / non</button></p>
     <h3>Changer mon mot de passe</h3>
     <input id="oldPass" type="password" placeholder="Mot de passe actuel" autocomplete="current-password">
     <input id="newPass" type="password" placeholder="Nouveau mot de passe" autocomplete="new-password">
@@ -69,12 +83,14 @@
 <section id="session" class="screen" hidden>
   <p>Fournée en cours. Pose le téléphone.</p>
   <div id="timer">00:00</div>
-  <p><b id="earned">0</b> pépites gagnées</p>
+  <p><b id="earned">0</b> pépites, <b id="baked">0</b> cookies</p>
   <button id="check" hidden>Je suis toujours là</button>
   <button id="stop" class="ghost">Arrêter la fournée</button>
 </section>
 
 <div id="toast" role="status"></div>
+<script src="config.js"></script>
 <script src="app.js"></script>
+<script src="extra.js"></script>
 </body>
 </html>
