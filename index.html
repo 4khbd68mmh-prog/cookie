@@ -57,26 +57,18 @@
 
   <div data-page="me" hidden>
     <h2 id="hello"></h2>
-    <p id="stats"></p>
-    <p id="since"></p><div id="graph"></div>
-    <h3>Inviter un copain</h3>
-    <input id="link" readonly><button id="copy">📋 Copier</button> <button id="shareLink">📤 Partager</button>
-    <h3>Changer de pseudo </h3>
-    <input id="newName" placeholder="Nouveau pseudo" maxlength="20"><input id="namePass" type="password" placeholder="Mot de passe"><button id="rename">Changer de pseudo</button>
-    <p><button id="mute" class="ghost">🔊 Sons oui / non</button></p>
-    <h3>Changer mon mot de passe</h3>
-    <input id="oldPass" type="password" placeholder="Mot de passe actuel" autocomplete="current-password">
-    <input id="newPass" type="password" placeholder="Nouveau mot de passe" autocomplete="new-password">
-    <button id="changePass">Changer le mot de passe</button>
-    <button id="share">Partager mon score aux copains</button>
-    <button id="logout" class="ghost">Se déconnecter</button>
+    <div class="card"><h3>📈 Ma progression</h3><p id="stats"></p><p id="since"></p><div id="graph"></div><button id="share">🏅 Partager mon score</button></div>
+    <div class="card"><h3>💌 Inviter un copain</h3><input id="link" readonly><div class="row"><button id="copy">📋 Copier</button><button id="shareLink">📤 Partager</button></div></div>
+    <details class="card"><summary>✏️ Changer de pseudo</summary><input id="newName" placeholder="Nouveau pseudo" maxlength="20"><input id="namePass" type="password" placeholder="Mot de passe"><button id="rename">Changer de pseudo</button></details>
+    <details class="card"><summary>🔒 Changer de mot de passe</summary><input id="oldPass" type="password" placeholder="Mot de passe actuel"><input id="newPass" type="password" placeholder="Nouveau mot de passe"><button id="changePass">Changer le mot de passe</button></details>
+    <div class="card"><h3>⚙️ Réglages</h3><button id="mute" class="ghost">🔊 Sons oui / non</button><button id="logout" class="ghost">Se déconnecter</button></div>
   </div>
 
   <nav>
-    <button data-tab="focus" class="on">Focus</button>
-    <button data-tab="shop">Usines</button>
-    <button data-tab="social">Social</button>
-    <button data-tab="me">Profil</button>
+    <button data-tab="focus" class="on"><i>⏱️</i>Fournée</button>
+    <button data-tab="shop"><i>🏭</i>Usines</button>
+    <button data-tab="social"><i>👥</i>Copains</button>
+    <button data-tab="me"><i>👤</i>Profil</button>
   </nav>
 </main>
 

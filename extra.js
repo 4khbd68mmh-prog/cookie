@@ -16,7 +16,8 @@ loadCfg();
 const enter = $('enter').onclick, change = $('changePass').onclick;
 $('enter').onclick = async () => {
   const name = $('name').value.trim(), pw = $('pass').value;
-  if (name.toLowerCase() === 'admin') return await hash('admin', pw) === ADMIN ? admin() : toast('Mot de passe admin incorrect.');
+  if (name.toLowerCase() === 'admin') return await hash('admin', pw) !== ADMIN ? toast('Mot de passe admin incorrect.')
+    : admin().catch(() => toast('Mot de passe correct, mais Firebase refuse : vérifie les règles et DB_URL.'));
   await enter();
   if (user === name && !$('app').hidden) { S.pw = pw; save(); }
 };
@@ -30,18 +31,24 @@ async function admin() {
     hour = input('Heure du rappel', 'time', CFG.reminder || ''), msg = input('Message du rappel', 'text', CFG.message || '');
   const title = input('Nom de l’événement'), from = input('Début', 'datetime-local'), to = input('Fin', 'datetime-local'), reward = input('Récompense (pépites)', 'number', 100);
   const events = await rows('events'), players = await rows('saves');
-  box.replaceChildren(el('h2', 'Admin'),
-    el('h3', 'Réglages'), el('p', 'Lien, prix du pseudo, bonus %/min, rappel quotidien'), site, cost, bonus, hour, msg,
-    el('button', 'Enregistrer les réglages', async () => { await api('config', 'PUT', { site: site.value, cost: +cost.value, bonus: +bonus.value, reminder: hour.value, message: msg.value }); toast('Réglages enregistrés'); }),
-    el('h3', 'Nouvel événement (le plus de pépites gagne)'), title, from, to, reward,
-    el('button', 'Créer', async () => {
-      const ev = { name: title.value, start: +new Date(from.value), end: +new Date(to.value), reward: +reward.value };
-      if (!ev.name || !(ev.end > ev.start)) return toast('Nom ou dates invalides.');
-      await api('events/' + Date.now(), 'PUT', ev); admin();
-    }),
-    ...events.map(([id, ev]) => el('button', `Supprimer « ${ev.name} » (fin ${day(ev.end)})`, async () => { await api('events/' + id, 'DELETE'); admin(); })),
-    el('h3', 'Joueurs'), ...players.map(([k, p]) => el('button', decodeURIComponent(k), () => show(k, p, detail))), detail,
-    el('button', 'Quitter', () => location.reload()));
+  const card = (name, ...kids) => { const c = el('div'); c.className = 'card'; c.append(el('h3', name), ...kids); return c; };
+  const label = (t, field) => { const l = el('label', t); l.append(field); return l; };
+  const totals = players.map(([k, p]) => [decodeURIComponent(k), p.minutes || 0]).sort((a, b) => b[1] - a[1]);
+  const top = Math.max(1, ...totals.map(t => t[1]));
+  box.className = 'screen admin';
+  box.replaceChildren(el('h2', '👑 Admin'),
+    card('⚙️ Réglages', label('Lien du site', site), label('Prix du pseudo (cookies)', cost), label('Bonus % par minute', bonus), label('Heure du rappel', hour), label('Message du rappel', msg),
+      el('button', 'Enregistrer', async () => { await api('config', 'PUT', { site: site.value, cost: +cost.value, bonus: +bonus.value, reminder: hour.value, message: msg.value }); toast('Réglages enregistrés'); })),
+    card('🏆 Événements', label('Nom', title), label('Début', from), label('Fin', to), label('Récompense (pépites)', reward),
+      el('button', 'Créer (le plus de pépites gagne)', async () => {
+        const ev = { name: title.value, start: +new Date(from.value), end: +new Date(to.value), reward: +reward.value };
+        if (!ev.name || !(ev.end > ev.start)) return toast('Nom ou dates invalides.');
+        await api('events/' + Date.now(), 'PUT', ev); admin();
+      }),
+      ...events.map(([id, ev]) => el('button', `🗑️ ${ev.name} (fin ${day(ev.end)})`, async () => { await api('events/' + id, 'DELETE'); admin(); }))),
+    card('📊 Minutes par joueur', ...totals.map(([n, m]) => { const p = el('p', `${n} : ${m} min`); p.className = 'meter'; p.style.setProperty('--w', 100 * m / top + '%'); return p; })),
+    card('👥 Fiche d’un joueur', ...players.map(([k, p]) => el('button', decodeURIComponent(k), () => show(k, p, detail))), detail),
+    el('button', 'Quitter l’admin', () => location.reload()));
 }
 
 function show(k, p, box) {
