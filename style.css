@@ -35,7 +35,7 @@ li small{display:block;opacity:.75}
 #shop li:nth-child(1)>div:first-child::before{content:"👵"}#shop li:nth-child(2)>div:first-child::before{content:"👨‍🍳"}#shop li:nth-child(3)>div:first-child::before{content:"🥐"}
 #shop li:nth-child(4)>div:first-child::before{content:"🏭"}#shop li:nth-child(5)>div:first-child::before{content:"⛏️"}#shop li:nth-child(6)>div:first-child::before{content:"🚀"}
 .oven{position:relative;width:min(230px,60vw);aspect-ratio:1;margin:44px auto;border-radius:50%;display:grid;place-content:center;font-size:2.6rem;font-weight:800;color:#211533;
-background:radial-gradient(circle at 30% 30%,#6b3a1f 7%,transparent 7.5%),radial-gradient(circle at 72% 28%,#6b3a1f 8%,transparent 8.5%),radial-gradient(circle at 72% 74%,#6b3a1f 6%,transparent 6.5%),radial-gradient(circle at 26% 72%,#6b3a1f 8%,transparent 8.5%),#dba15a;animation:breathe 3s ease-in-out infinite}
+background:radial-gradient(circle at 30% 30%,#6b3a1f 7%,transparent 7.5%),radial-gradient(circle at 72% 28%,#6b3a1f 8%,transparent 8.5%),radial-gradient(circle at 72% 74%,#6b3a1f 6%,transparent 6.5%),radial-gradient(circle at 26% 72%,#6b3a1f 8%,transparent 8.5%),#dba15a;}
 .oven::after{content:"";position:absolute;inset:-22px;border-radius:50%;border:5px dashed var(--butter);animation:spin 20s linear infinite}
 #durations{display:grid;grid-template-columns:repeat(4,1fr)}
 #durations button{background:var(--card);color:var(--dough);padding:10px 0}
@@ -89,3 +89,11 @@ dialog::backdrop{background:#000a}
 #session:has(#check:not([hidden])){animation:flash 1s infinite}
 @keyframes flash{50%{background:#8a7440}}
 #shop li:nth-child(7)>div:first-child::before{content:"⚛️"}#shop li:nth-child(8)>div:first-child::before{content:"🌀"}#shop li:nth-child(9)>div:first-child::before{content:"🪐"}#shop li:nth-child(10)>div:first-child::before{content:"🌌"}
+
+/* rien ne doit dépasser de l'écran, sinon le téléphone dézoome tout seul */
+html,body{max-width:100%;overflow-x:hidden}
+.screen{overflow-x:clip}
+html{touch-action:manipulation}
+nav button{min-width:0;font-size:.75rem}
+@media (min-width:900px){nav button{font-size:1.1rem}}
+summary small{display:block;font-weight:500}

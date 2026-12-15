@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Cookie Focus</title>
 <meta name="theme-color" content="#2b1d3f">
 <link rel="manifest" href="manifest.webmanifest">
@@ -55,6 +55,8 @@
     <ul id="players"></ul>
   </div>
 
+  <div data-page="friends" hidden><h2>🤝 Amis</h2><div id="invite"></div><div id="friendCard"></div><div id="friendList"></div><div id="groupBox"></div></div>
+
   <div data-page="events" hidden><h2>🏆 Events</h2><div id="events"></div></div>
 
   <div data-page="me" hidden>
@@ -70,6 +72,7 @@
     <button data-tab="focus" class="on"><i>⏱️</i>Fournée</button>
     <button data-tab="shop"><i>🏭</i>Usines</button>
     <button data-tab="social"><i>👥</i>Social</button>
+    <button data-tab="friends" id="friendsTab"><i>🤝</i>Amis</button>
     <button data-tab="events" id="eventsTab"><i>🏆</i>Events</button>
     <button data-tab="me"><i>👤</i>Profil</button>
   </nav>

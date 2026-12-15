@@ -125,7 +125,7 @@ function profile() {
 
 function render() {
   if (!S) return;
-  if (!calm && $('chips').textContent !== fmt(S.chips)) $('chips').animate([{ fontSize: '1.7em' }, { fontSize: '1em' }], 400);
+  if (!calm && $('chips').textContent !== fmt(S.chips)) $('chips').animate([{ transform: 'scale(1.3)' }, { transform: 'none' }], 300);
   $('chips').textContent = fmt(S.chips);
   $('cookies').textContent = fmt(S.cookies);
   $('cps').textContent = fmt(cps());
